@@ -25,8 +25,8 @@ from qgis.gui import (
     QgsMapToolEmitPoint,
     QgsVertexMarker,
 )
-from .binplots_pyqt import BinAttributesView
 from .bin_select_dlg import BinSelectDialog
+from .binplots_pyqt import BinAttributesView
 
 
 class SelectBin:
@@ -44,13 +44,17 @@ class SelectBin:
             return None, None
 
         if bin_id:
-            dbname = QgsDataSourceUri(self.layer.source()).database()
-            self.bin_attr_window = BinAttributesView(dbname, bin_id)
+            if not self.bin_attr_window:
+                dbname = QgsDataSourceUri(self.layer.source()).database()
+                self.bin_attr_window = BinAttributesView(dbname)
+
+            self.bin_attr_window.point_clicked(bin_id)
             return bin_id, self.bin_attr_window.selected_bin_changed
 
     def close_attr_window(self):
         if self.bin_attr_window:
             self.bin_attr_window.quit()
+            self.bin_attr_window = None
 
 
 class SelectMapTool(QgsMapToolEmitPoint):

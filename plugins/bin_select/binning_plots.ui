@@ -627,9 +627,17 @@
   </action>
  </widget>
  <tabstops>
+  <tabstop>LineEdit_01</tabstop>
+  <tabstop>LineEdit_06</tabstop>
+  <tabstop>LineEdit_07</tabstop>
   <tabstop>RB_Type_01</tabstop>
   <tabstop>RB_Type_02</tabstop>
   <tabstop>RB_Type_03</tabstop>
+  <tabstop>BinButton</tabstop>
+  <tabstop>LineEdit_02</tabstop>
+  <tabstop>LineEdit_03</tabstop>
+  <tabstop>LineEdit_04</tabstop>
+  <tabstop>LineEdit_05</tabstop>
  </tabstops>
  <resources/>
  <connections/>
