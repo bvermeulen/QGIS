@@ -52,9 +52,7 @@ class SelectBin:
             return bin_id, self.bin_attr_window.selected_bin_changed
 
     def close_attr_window(self):
-        if self.bin_attr_window:
-            self.bin_attr_window.quit()
-            self.bin_attr_window = None
+        self.bin_attr_window = None
 
 
 class SelectMapTool(QgsMapToolEmitPoint):
@@ -70,6 +68,7 @@ class SelectMapTool(QgsMapToolEmitPoint):
 
     def remove_marker(self):
         self.canvas.scene().removeItem(self.marker)
+        self.marker = None
 
     def canvasPressEvent(self, e):
         self.remove_marker()
@@ -83,6 +82,7 @@ class SelectMapTool(QgsMapToolEmitPoint):
 
     def bin_changed_action(self, changed_bin_val):
         if changed_bin_val == "quit":
+            self.bin_select.close_attr_window()
             self.remove_marker()
 
         elif changed_bin_val == "new_foldplot":
@@ -114,7 +114,8 @@ class SelectMapTool(QgsMapToolEmitPoint):
 
     def deactivate(self):
         self.remove_marker()
-        self.bin_select.close_attr_window()
+        if self.bin_select.bin_attr_window:
+            self.bin_select.bin_attr_window.quit()
 
 
 class BinSelect:
