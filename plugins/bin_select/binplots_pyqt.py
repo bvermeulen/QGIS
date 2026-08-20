@@ -6,6 +6,7 @@ admin@howdiweb.nl
 """
 
 import matplotlib
+
 matplotlib.use("QtAgg")
 
 import time
@@ -144,7 +145,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
         )
         self.LineEdit_07.setText(f"{int(self.config["offset"])}")
 
-    def point_clicked(self,bin_id):
+    def point_clicked(self, bin_id):
         self.LineEdit_01.setText(bin_id)
         self.select_bin()
 
@@ -174,9 +175,11 @@ class BinAttributesView(QtWidgets.QMainWindow):
 
         offset = self.LineEdit_07.text()
         try:
-            self.offset = float(offset)
+            offset_increment = self.config["offset_range"][2]
+            offset = float(offset)
+            self.offset = round(offset / offset_increment) * offset_increment
             if not (self.offset > 0):
-                raise ValueError("max offset must be zero or positive")
+                self.offset = offset_increment
 
         except ValueError:
             return

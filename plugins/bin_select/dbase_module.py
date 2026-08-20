@@ -135,6 +135,12 @@ class DbGeneral:
             float(cursor.execute(sql_string, ("sp_int",)).fetchone()[0])
         )
         config["epsg"] = int(float(cursor.execute(sql_string, ("epsg",)).fetchone()[0]))
+        config["offset_range"] = [
+            int(v)
+            for v in cursor.execute(sql_string, ("offset_range",))
+            .fetchone()[0]
+            .split(",")
+        ]
         config["offset"] = float(cursor.execute(sql_string, ("offset",)).fetchone()[0])
         config["src_indexes"] = [
             int(v)

@@ -11,7 +11,7 @@
 """
 
 from pathlib import Path
-from qgis.PyQt.QtCore import Qt, QCoreApplication
+from qgis.PyQt.QtCore import QCoreApplication
 from qgis.PyQt.QtGui import QIcon, QColorConstants
 from qgis.PyQt.QtWidgets import QAction
 

@@ -6,7 +6,6 @@
         email                : bruno.vermeulen@hotmail.com
  ***************************************************************************/
 """
-
 from pathlib import Path
 import os
 import sys
