@@ -49,7 +49,7 @@ class SelectBin:
                 self.bin_attr_window = BinAttributesView(dbname)
 
             self.bin_attr_window.point_clicked(bin_id)
-            return bin_id, self.bin_attr_window.selected_bin_changed
+            return bin_id, self.bin_attr_window.bin_handler
 
     def close_attr_window(self):
         self.bin_attr_window = None
@@ -73,12 +73,12 @@ class SelectMapTool(QgsMapToolEmitPoint):
     def canvasPressEvent(self, e):
         self.remove_marker()
         self.pressed_point = self.toMapCoordinates(e.pos())
-        bin_id, bin_changed_handler = self.bin_select.select_show_bin_attr(
+        bin_id, bin_handler = self.bin_select.select_show_bin_attr(
             self.pressed_point
         )
         if bin_id:
             self.show_marker()
-            bin_changed_handler.connect(self.bin_changed_action)
+            bin_handler.connect(self.bin_changed_action)
 
     def bin_changed_action(self, changed_bin_val):
         if changed_bin_val == "quit":

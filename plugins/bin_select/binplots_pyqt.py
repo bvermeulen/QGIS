@@ -72,7 +72,7 @@ class MplCanvas(FigureCanvas):
 class BinAttributesView(QtWidgets.QMainWindow):
     """PyQt view and control"""
 
-    selected_bin_changed = pyqtSignal(str)
+    bin_handler = pyqtSignal(str)
 
     def __init__(self, db_filename: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -220,7 +220,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
         figure_dict["Spider"] = self.plt_spider.diagram()
         figure_dict["Rose"] = self.plt_rose.diagram()
         bin_loc_str = ", ".join([str(easting), str(northing)])
-        self.selected_bin_changed.emit(bin_loc_str)
+        self.bin_handler.emit(bin_loc_str)
         self.update_canvas_data(figure_dict)
         del self.plt_offset
         del self.plt_spider
@@ -265,7 +265,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
         self.BinButton.setStyleSheet(button_syle)
         self.BinButton.setEnabled(True)
         self.worker.deleteLater()
-        self.selected_bin_changed.emit("new_foldplot")
+        self.bin_handler.emit("new_foldplot")
 
     def select_save_folder(self):
         save_folder = QtWidgets.QFileDialog.getExistingDirectory(
@@ -298,9 +298,9 @@ class BinAttributesView(QtWidgets.QMainWindow):
             fig.savefig(file_name)
 
     def closeEvent(self, event):
-        self.selected_bin_changed.emit("quit")
+        self.bin_handler.emit("quit")
         self.close()
 
     def quit(self):
-        self.selected_bin_changed.emit("quit")
+        self.bin_handler.emit("quit")
         self.close()
