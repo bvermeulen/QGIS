@@ -5,24 +5,26 @@ email: bvermeulen@hotmail.com
 admin@howdiweb.nl
 """
 
-MOUSE_RELEASE_TRIGGER = 1000
-FIGSIZE_PYQT_PLOT = (6.3125, 5.833)
+import matplotlib
+
+matplotlib.use("QtAgg")
 
 import time
 import datetime
-import numpy as np
 from functools import partial
 import warnings
 from pathlib import Path
 from qgis.PyQt.QtCore import QThread, pyqtSignal, QTimer
 from qgis.PyQt import uic, QtWidgets
-import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from .db_tools import DbTools
+from .dbase_module import DbGeneral
+from .traces import Traces
 from .bin_attributes import BinAttributes, PlotOffset, PlotSpider, PlotRose
 
-matplotlib.use("QtAgg")
 warnings.filterwarnings("ignore", category=UserWarning)
+
+MOUSE_RELEASE_TRIGGER = 350
+FIGSIZE_PYQT_PLOT = (6.3125, 5.833)
 
 button_syle = """
     QPushButton {
@@ -51,15 +53,15 @@ button_style_active = """
 class BinningThread(QThread):
     binning_finished = pyqtSignal()
 
-    def __init__(self, db_tools: DbTools, offset: float, src_indexes: list[int, int]):
+    def __init__(self, db: DbGeneral, offset: float, src_indexes: list[int, int]):
         super().__init__()
-        self.db_tools = db_tools
+        self.db = db
         self.offset = offset
         self.src_indexes = src_indexes
 
     def run(self):
-        self.db_tools.clear_bins()
-        self.db_tools.bin_traces(self.offset, self.src_indexes)
+        self.db.clear_bins()
+        self.db.bin_traces(self.offset, self.src_indexes)
         self.binning_finished.emit()
 
 
@@ -71,11 +73,42 @@ class MplCanvas(FigureCanvas):
 class BinAttributesView(QtWidgets.QMainWindow):
     """PyQt view and control"""
 
-    selected_bin_changed = pyqtSignal(str)
+    bin_handler = pyqtSignal(str)
 
-    def __init__(self, db_filename: str, bin_id: str, *args, **kwargs):
+    def __init__(self, db_filename: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
         uic.loadUi(Path(__file__).parent / "binning_plots.ui", self)
+        self.db_filename = Path(db_filename)
+        self.db = DbGeneral(db_filename)
+        self.config = self.db.get_config_from_db()
+        self.bins_file_stem = self.db_filename.parent / self.db_filename.stem
+        self.tr = Traces(db_filename)
+        self.save_folder_description = "Save to: "
+        self.ActionQuit.triggered.connect(self.quit)
+        self.ActionSaveFolder.triggered.connect(self.select_save_folder)
+        self.ActionSave.triggered.connect(partial(self.save_plots))
+        self.LineEdit_01.returnPressed.connect(self.select_bin)
+        self.LineEdit_06.returnPressed.connect(self.select_bin)
+        self.LineEdit_07.returnPressed.connect(self.select_bin)
+        self.BinButton.pressed.connect(self.bin_traces)
+        self.BinButton.setStyleSheet(button_syle)
+        self.resize_timer = QTimer()
+        self.resize_timer.setSingleShot(True)
+        self.resize_timer.timeout.connect(self.handle_resize_release)
+
+        self.plot_dict = {}
+        self.clear_vals()
+        for _, value in self.plot_dict.items():
+            value["rb"].clicked.connect(partial(self.show_plot, value["index"] - 1))
+        self.RB_Type_01.setChecked(True)
+        self.DbLabel.setText(self.bins_file_stem.name)
+        self.save_folder = self.bins_file_stem.parent / "bin_plots"
+        self.SaveFolderLabel.setText(
+            "".join([self.save_folder_description, str(self.save_folder)])
+        )
+        self.show()
+
+    def clear_vals(self):
         self.plot_dict = {
             "Offset": {
                 "index": 1,
@@ -102,32 +135,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
                 "fig": None,
             },
         }
-        self.db_filename = Path(db_filename)
-        self.bins_file_stem = self.db_filename.parent / self.db_filename.stem
-        self.db_tools = DbTools(db_filename)
-        self.config = self.db_tools.get_config_from_db()
-        self.save_folder_description = "Save to: "
-        self.ActionQuit.triggered.connect(self.quit)
-        self.ActionSaveFolder.triggered.connect(self.select_save_folder)
-        self.ActionSave.triggered.connect(partial(self.save_plots))
-        self.LineEdit_01.returnPressed.connect(self.select_bin)
-        self.LineEdit_06.returnPressed.connect(self.select_bin)
-        self.LineEdit_07.returnPressed.connect(self.select_bin)
-        self.BinButton.pressed.connect(self.bin_traces)
-        self.BinButton.setStyleSheet(button_syle)
-        self.resize_timer = QTimer()
-        self.resize_timer.setSingleShot(True)
-        self.resize_timer.timeout.connect(self.handle_resize_release)
-
-        for _, value in self.plot_dict.items():
-            value["rb"].clicked.connect(partial(self.show_plot, value["index"] - 1))
-        self.RB_Type_01.setChecked(True)
-        self.DbLabel.setText(self.bins_file_stem.name)
-        self.save_folder = self.bins_file_stem.parent / "bin_plots"
-        self.SaveFolderLabel.setText(
-            "".join([self.save_folder_description, str(self.save_folder)])
-        )
-        self.LineEdit_01.setText(bin_id)
+        self.LineEdit_01.setText("")
         self.LineEdit_02.setText("")
         self.LineEdit_03.setText("")
         self.LineEdit_04.setText("")
@@ -136,11 +144,13 @@ class BinAttributesView(QtWidgets.QMainWindow):
             f"{", ".join(str(i) for i in self.config["src_indexes"])}"
         )
         self.LineEdit_07.setText(f"{int(self.config["offset"])}")
-        self.bins_df = np.array([])
+
+    def point_clicked(self, bin_id):
+        self.LineEdit_01.setText(bin_id)
         self.select_bin()
-        self.show()
 
     def select_bin(self):
+
         bin = self.LineEdit_01.text()
         for delimeter in ["/", ",", ";"]:
             bin = bin.replace(delimeter, " ")
@@ -154,7 +164,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
 
         indexes = self.LineEdit_06.text()
         for delimeter in ["/", ",", ";"]:
-            self.src_indexes = indexes.replace(delimeter, " ")
+            indexes = indexes.replace(delimeter, " ")
         try:
             self.src_indexes = [int(v) for v in indexes.split()]
             if not self.src_indexes or not all(v > 0 for v in self.src_indexes):
@@ -165,18 +175,22 @@ class BinAttributesView(QtWidgets.QMainWindow):
 
         offset = self.LineEdit_07.text()
         try:
-            self.offset = float(offset)
+            offset_increment = self.config["offset_range"][2]
+            offset = float(offset)
+            self.offset = round(offset / offset_increment) * offset_increment
             if not (self.offset > 0):
-                raise ValueError("max offset must be zero or positive")
+                self.offset = offset_increment
 
         except ValueError:
             return
 
-        self.db_tools.update_seis_config("offset", str(self.offset))
-        self.db_tools.update_seis_config(
+        self.db.update_seis_config("offset", str(self.offset))
+        self.db.update_seis_config(
             "src_indexes", f"{", ".join(str(i) for i in self.src_indexes)}"
         )
         self.center_bin_name = f"{bin_src}, {bin_rcv}"
+        self.tr.x_subset_on_bin((bin_src, bin_rcv))
+        self.tr.create_traces()
         ba = BinAttributes(
             self.db_filename, (bin_src, bin_rcv), self.offset, self.src_indexes
         )
@@ -209,7 +223,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
         figure_dict["Spider"] = self.plt_spider.diagram()
         figure_dict["Rose"] = self.plt_rose.diagram()
         bin_loc_str = ", ".join([str(easting), str(northing)])
-        self.selected_bin_changed.emit(bin_loc_str)
+        self.bin_handler.emit(bin_loc_str)
         self.update_canvas_data(figure_dict)
         del self.plt_offset
         del self.plt_spider
@@ -242,9 +256,9 @@ class BinAttributesView(QtWidgets.QMainWindow):
         self.BinButton.setStyleSheet(button_style_active)
         self.BinButton.setEnabled(False)
         time.sleep(0.5)
-        self.config = self.db_tools.get_config_from_db()
+        self.config = self.db.get_config_from_db()
         self.worker = BinningThread(
-            self.db_tools, self.config["offset"], self.config["src_indexes"]
+            self.db, self.config["offset"], self.config["src_indexes"]
         )
         self.worker.binning_finished.connect(self.on_bin_traces_completion)
         self.worker.start()
@@ -254,7 +268,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
         self.BinButton.setStyleSheet(button_syle)
         self.BinButton.setEnabled(True)
         self.worker.deleteLater()
-        self.selected_bin_changed.emit("new_foldplot")
+        self.bin_handler.emit("new_foldplot")
 
     def select_save_folder(self):
         save_folder = QtWidgets.QFileDialog.getExistingDirectory(
@@ -287,8 +301,9 @@ class BinAttributesView(QtWidgets.QMainWindow):
             fig.savefig(file_name)
 
     def closeEvent(self, event):
-        self.selected_bin_changed.emit("quit")
+        self.bin_handler.emit("quit")
+        self.close()
 
     def quit(self):
-        self.selected_bin_changed.emit("quit")
+        self.bin_handler.emit("quit")
         self.close()

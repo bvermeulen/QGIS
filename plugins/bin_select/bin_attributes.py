@@ -1,15 +1,13 @@
-import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from sqlalchemy import create_engine, text, bindparam
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import matplotlib.colors as colors
 import matplotlib.ticker as ticker
-from .db_tools import DbTools
 from matplotlib.projections import register_projection
 from windrose import WindroseAxes
+from .dbase_module import DbGeneral
 
 DEG2RAD = np.pi / 180.0
 PLOT_BINS_WIDTH = 1 / 5
@@ -26,47 +24,140 @@ LEGEND_VISIBLE_SCALE = 0.63
 register_projection(WindroseAxes)
 
 
+class BinCalcs:
+
+    def __init__(self, config: dict):
+        bin_origin = (
+            config["bin_easting_orig"],
+            config["bin_northing_orig"],
+            config["azimuth"] * DEG2RAD,
+        )
+        self.bin_src_int = config["bin_sp_int"]
+        self.bin_rcv_int = config["bin_rp_int"]
+        self.bin_x_o = bin_origin[0]
+        self.bin_y_o = bin_origin[1]
+        self.cos_azim = np.cos(bin_origin[2])
+        self.sin_azim = np.sin(bin_origin[2])
+        self.cos_azim_ccw = np.cos(-bin_origin[2])
+        self.sin_azim_ccw = np.sin(-bin_origin[2])
+
+        self.rcv_x_o = config["rcv_easting_orig"]
+        self.rcv_y_o = config["rcv_northing_orig"]
+        self.rcv_line_o = config["rcv_line_orig"]
+        self.rcv_point_o = config["rcv_point_orig"]
+        self.rl_int = config["rl_int"]
+        self.rp_int = config["rp_int"]
+        self.src_x_o = config["src_easting_orig"]
+        self.src_y_o = config["src_northing_orig"]
+        self.src_line_o = config["src_line_orig"]
+        self.src_point_o = config["src_point_orig"]
+        self.sl_int = config["sl_int"]
+        self.sp_int = config["sp_int"]
+
+    def xy_rotation_clockwise(self, x: float, y: float) -> tuple[float, float]:
+        x_trans = x * self.cos_azim + y * self.sin_azim
+        y_trans = -x * self.sin_azim + y * self.cos_azim
+        return x_trans, y_trans
+
+    def xy_rotation_ccw(self, x: float, y: float) -> tuple[float, float]:
+        x_trans = x * self.cos_azim_ccw + y * self.sin_azim_ccw
+        y_trans = -x * self.sin_azim_ccw + y * self.cos_azim_ccw
+        return x_trans, y_trans
+
+    def calc_bin_on_dist(
+        self, src_distance: float, rcv_distance: float
+    ) -> tuple[float, float]:
+        x, y = self.xy_rotation_clockwise(src_distance, rcv_distance)
+        x += self.bin_x_o
+        y += self.bin_y_o
+        return x, y
+
+    def calc_bin_xy(self, bin_sp: int, bin_rp: int) -> tuple[float, float]:
+        src_distance = bin_sp * self.bin_src_int
+        rcv_distance = bin_rp * self.bin_rcv_int
+        x, y = self.calc_bin_on_dist(src_distance, rcv_distance)
+        return x, y
+
+    def calc_bin_gridpoint(self, x: float, y: float) -> tuple[int, int]:
+        x -= self.bin_x_o
+        y -= self.bin_y_o
+        x, y = self.xy_rotation_ccw(x, y)
+        index_sp = round(x / self.bin_src_int)  # replace with round if it does not work
+        index_rp = round(y / self.bin_rcv_int)
+        return index_sp, index_rp
+
+    def calc_rcv_xy(self, line: int, point: int) -> tuple[float, float]:
+        # receiver lines are oriented along the north (y) axis
+        x = np.sign(self.sp_int) * (line - self.rcv_line_o) * self.rp_int
+        y = (point - self.rcv_point_o) * self.rp_int
+        x_trans, y_trans = self.xy_rotation_clockwise(x, y)
+        easting = x_trans + self.rcv_x_o
+        northing = y_trans + self.rcv_y_o
+        return easting, northing
+
+    def calc_src_xy(self, line: int, point: int) -> tuple[float, float]:
+        # source lines are oriented along the east (x) axis
+        x = np.sign(self.sp_int) * (point - self.src_point_o) * self.rp_int
+        y = (line - self.src_line_o) * self.rp_int
+        x_trans, y_trans = self.xy_rotation_clockwise(x, y)
+        easting = x_trans + self.src_x_o
+        northing = y_trans + self.src_y_o
+        return easting, northing
+
+    def calc_rcv_gridpoint(self, easting: float, northing: float) -> tuple[int, int]:
+        x = northing - self.rcv_y_o
+        y = np.sign(self.sp_int) * (easting - self.rcv_x_o)
+        x_trans, y_trans = self.xy_rotation_ccw(x, y)
+        line = round(y_trans / self.rp_int + self.rcv_line_o)
+        point = round(x_trans / self.rp_int + self.rcv_point_o)
+        return line, point
+
+    def calc_src_gridpoint(self, easting: float, northing: float) -> tuple[int, int]:
+        x = northing - self.src_y_o
+        y = np.sign(self.sp_int) * (easting - self.src_x_o)
+        x_trans, y_trans = self.xy_rotation_ccw(x, y)
+        line = round(x_trans / self.rp_int + self.src_line_o)
+        point = round(y_trans / self.rp_int + self.src_point_o)
+        return line, point
+
+    def calc_bin_sp_extent(
+        self, easting: float, northing: float, offset: float
+    ) -> tuple[int, int, int, int]:
+        x_trans, y_trans = self.xy_rotation_clockwise(offset, offset)
+        src_x_min = easting - x_trans
+        src_x_max = easting + x_trans
+        src_y_min = northing - y_trans
+        src_y_max = northing + y_trans
+        line_1, point_1 = self.calc_src_gridpoint(src_x_min, src_y_min)
+        line_2, point_2 = self.calc_src_gridpoint(src_x_max, src_y_max)
+        return (
+            min(line_1, line_2),
+            max(line_1, line_2),
+            min(point_1, point_2),
+            max(point_1, point_2),
+        )
+
+
 class BinAttributes:
 
     def __init__(
-        self, db_file: Path, center_bin: tuple[int, int], offset, src_indexes, **kwargs
+        self, db_file: Path, center_bin: tuple[int, int], offset, src_indexes
     ) -> pd.DataFrame:
-        super().__init__(**kwargs)
-        db_uri = "".join(["sqlite:///", str(db_file)])
-        self.engine = create_engine(db_uri)
+        self.db = DbGeneral(db_file)
         self.center_bin = center_bin
         self.offset = offset
         self.src_indexes = src_indexes
-        self.traces_table = "traces"
-        self.bins_df = np.empty((3, 3), dtype=object)
-
-    def get_bin(self, bin_src: int, bin_rcv: int) -> pd.DataFrame:
-        query = text(
-            f"SELECT * FROM {self.traces_table} WHERE "
-            f"bin_sp = :bin_sp AND bin_rp = :bin_rp AND "
-            f"src_index in :src_indexes AND offset < :max_offset;"
-        )
-        query = query.bindparams(bindparam("src_indexes", expanding=True))
-        bin_df = pd.read_sql(
-            query,
-            con=self.engine,
-            params={
-                "bin_sp": bin_src,
-                "bin_rp": bin_rcv,
-                "src_indexes": self.src_indexes,
-                "max_offset": self.offset,
-            },
-        )
-        return bin_df
 
     def get_surrounding_bins(self) -> np.array:
+        bins_df = np.empty((3, 3), dtype=object)
         for i in [-1, 0, 1]:
             for j in [-1, 0, 1]:
                 selector = np.array([i, j], dtype=int)
                 bin = (self.center_bin + selector).tolist()
-                self.bins_df[i, j] = self.get_bin(bin[0], bin[1])
-
-        return self.bins_df
+                bins_df[i, j] = self.db.get_bin(
+                    bin[0], bin[1], self.src_indexes, self.offset
+                )
+        return bins_df
 
 
 class Plot:
@@ -310,35 +401,9 @@ class PlotRose(Plot):
             edgecolor="white",
         )
         if i == 1 and j == -1:
-            self.legend = self.axes[1 +i][1 +j].legend(
+            self.legend = self.axes[1 + i][1 + j].legend(
                 bbox_to_anchor=(LEGEND_X, LEGEND_Y),
             )
 
     def diagram(self) -> mpl.figure.Figure:
         return self.plot_diagram(self.plot_rose)
-
-
-def main(argv: list):
-    if len(argv) != 2:
-        print("Provide the bins database file as argument!")
-        sys.exit()
-
-    db_file = Path(argv[1])
-    center_bin = np.array([502, 675], dtype=int)
-    config = DbTools(db_file).get_config_from_db()
-    ba = BinAttributes(db_file, center_bin, config["offset"], config["src_indexes"])
-    bins_df = ba.get_surrounding_bins()
-    figsize = (6, 6)
-    plot_offset = PlotOffset(bins_df, figsize)
-    plot_offset.diagram()
-    plot_offset.plot()
-    plot_spider = PlotSpider(bins_df, config["offset"], figsize)
-    plot_spider.diagram()
-    plot_spider.plot()
-    plot_rose = PlotRose(bins_df, config["offset"], figsize)
-    plot_rose.diagram()
-    plot_rose.plot()
-
-
-if __name__ == "__main__":
-    main(sys.argv)

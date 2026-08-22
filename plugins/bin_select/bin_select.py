@@ -12,7 +12,7 @@
 
 from pathlib import Path
 from qgis.PyQt.QtCore import Qt, QCoreApplication
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtGui import QIcon, QColorConstants
 from qgis.PyQt.QtWidgets import QAction
 
 from qgis.core import (
@@ -25,13 +25,8 @@ from qgis.gui import (
     QgsMapToolEmitPoint,
     QgsVertexMarker,
 )
-from .binplots_pyqt import BinAttributesView
-
-# Initialize Qt resources from file resources.py
-from .resources import qInitResources
-
-qInitResources()
 from .bin_select_dlg import BinSelectDialog
+from .binplots_pyqt import BinAttributesView
 
 
 class SelectBin:
@@ -49,13 +44,15 @@ class SelectBin:
             return None, None
 
         if bin_id:
-            dbname = QgsDataSourceUri(self.layer.source()).database()
-            self.bin_attr_window = BinAttributesView(dbname, bin_id)
-            return bin_id, self.bin_attr_window.selected_bin_changed
+            if not self.bin_attr_window:
+                dbname = QgsDataSourceUri(self.layer.source()).database()
+                self.bin_attr_window = BinAttributesView(dbname)
+
+            self.bin_attr_window.point_clicked(bin_id)
+            return bin_id, self.bin_attr_window.bin_handler
 
     def close_attr_window(self):
-        if self.bin_attr_window:
-            self.bin_attr_window.quit()
+        self.bin_attr_window = None
 
 
 class SelectMapTool(QgsMapToolEmitPoint):
@@ -71,19 +68,21 @@ class SelectMapTool(QgsMapToolEmitPoint):
 
     def remove_marker(self):
         self.canvas.scene().removeItem(self.marker)
+        self.marker = None
 
     def canvasPressEvent(self, e):
         self.remove_marker()
         self.pressed_point = self.toMapCoordinates(e.pos())
-        bin_id, bin_changed_handler = self.bin_select.select_show_bin_attr(
+        bin_id, bin_handler = self.bin_select.select_show_bin_attr(
             self.pressed_point
         )
         if bin_id:
             self.show_marker()
-            bin_changed_handler.connect(self.bin_changed_action)
+            bin_handler.connect(self.bin_changed_action)
 
     def bin_changed_action(self, changed_bin_val):
         if changed_bin_val == "quit":
+            self.bin_select.close_attr_window()
             self.remove_marker()
 
         elif changed_bin_val == "new_foldplot":
@@ -107,7 +106,7 @@ class SelectMapTool(QgsMapToolEmitPoint):
             self.remove_marker()
             self.marker = QgsVertexMarker(self.canvas)
             self.marker.setColor(Qt.yellow)
-            self.marker.setIconSize(6)
+            self.marker.setIconSize(8)
             self.marker.setIconType(QgsVertexMarker.ICON_CROSS)
             self.marker.setPenWidth(3)
             self.marker.setCenter(self.pressed_point)
@@ -115,7 +114,8 @@ class SelectMapTool(QgsMapToolEmitPoint):
 
     def deactivate(self):
         self.remove_marker()
-        self.bin_select.close_attr_window()
+        if self.bin_select.bin_attr_window:
+            self.bin_select.bin_attr_window.quit()
 
 
 class BinSelect:
@@ -154,7 +154,7 @@ class BinSelect:
             self.first_start = False
             dlg = BinSelectDialog()
             dlg.show()
-            result = dlg.exec_()
+            result = dlg.exec()
             bin_layer = dlg.get_selected_layer()
             dlg.close()
 
