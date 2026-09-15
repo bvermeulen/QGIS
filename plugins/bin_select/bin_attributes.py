@@ -105,29 +105,30 @@ class BinCalcs:
         return easting, northing
 
     def calc_rcv_gridpoint(self, easting: float, northing: float) -> tuple[int, int]:
-        x = northing - self.rcv_y_o
-        y = np.sign(self.sp_int) * (easting - self.rcv_x_o)
+        x = easting - self.rcv_x_o
+        y = northing - self.rcv_y_o
         x_trans, y_trans = self.xy_rotation_ccw(x, y)
-        line = round(y_trans / self.rp_int + self.rcv_line_o)
-        point = round(x_trans / self.rp_int + self.rcv_point_o)
+        line = round(x_trans / self.sp_int + self.rcv_line_o)
+        point = round(y_trans / self.rp_int + self.rcv_point_o)
         return line, point
 
     def calc_src_gridpoint(self, easting: float, northing: float) -> tuple[int, int]:
-        x = northing - self.src_y_o
-        y = np.sign(self.sp_int) * (easting - self.src_x_o)
+        x = easting - self.src_x_o
+        y = northing - self.src_y_o
         x_trans, y_trans = self.xy_rotation_ccw(x, y)
-        line = round(x_trans / self.rp_int + self.src_line_o)
-        point = round(y_trans / self.rp_int + self.src_point_o)
+        line = round(y_trans / self.rp_int + self.src_line_o)
+        point = round(x_trans / self.sp_int + self.src_point_o)
         return line, point
 
     def calc_bin_sp_extent(
         self, easting: float, northing: float, offset: float
     ) -> tuple[int, int, int, int]:
+        a, b = self.calc_src_gridpoint(easting, northing)
         x_trans, y_trans = self.xy_rotation_clockwise(offset, offset)
-        src_x_min = easting - x_trans
-        src_x_max = easting + x_trans
-        src_y_min = northing - y_trans
-        src_y_max = northing + y_trans
+        src_x_min = min(easting - x_trans, easting + x_trans)
+        src_x_max = max(easting - x_trans, easting + x_trans)
+        src_y_min = min(northing - y_trans, northing + y_trans)
+        src_y_max = max(northing - y_trans, northing + y_trans)
         line_1, point_1 = self.calc_src_gridpoint(src_x_min, src_y_min)
         line_2, point_2 = self.calc_src_gridpoint(src_x_max, src_y_max)
         return (
