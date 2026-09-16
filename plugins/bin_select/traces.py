@@ -27,11 +27,10 @@ class Traces:
         self.x_df = self.db.read_sps_df("x")
         self.x_reduced_df = pd.DataFrame()
 
-    def x_subset_on_bin(self, center_bin) -> None:
+    def x_subset_on_bin(self, center_bin, offset) -> None:
         bin_easting, bin_northing = self.bc.calc_bin_xy(center_bin[0], center_bin[1])
         src_min_line, src_max_line, src_min_point, src_max_point = (
-            self.bc.calc_bin_sp_extent(bin_easting, bin_northing, 5000)
-        )
+            self.bc.calc_bin_sp_extent(bin_easting, bin_northing, offset))
 
         x_sub_df = self.x_df[
             (self.x_df.src_line.between(src_min_line, src_max_line, inclusive="both"))
