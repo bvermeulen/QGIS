@@ -88,7 +88,7 @@ class BinCalcs:
 
     def calc_rcv_xy(self, line: int, point: int) -> tuple[float, float]:
         # receiver lines are oriented along the north (y) axis
-        x = np.sign(self.sp_int) * (line - self.rcv_line_o) * self.rp_int
+        x = (line - self.rcv_line_o) * self.sp_int
         y = (point - self.rcv_point_o) * self.rp_int
         x_trans, y_trans = self.xy_rotation_clockwise(x, y)
         easting = x_trans + self.rcv_x_o
@@ -97,7 +97,7 @@ class BinCalcs:
 
     def calc_src_xy(self, line: int, point: int) -> tuple[float, float]:
         # source lines are oriented along the east (x) axis
-        x = np.sign(self.sp_int) * (point - self.src_point_o) * self.rp_int
+        x = (point - self.src_point_o) * self.sp_int
         y = (line - self.src_line_o) * self.rp_int
         x_trans, y_trans = self.xy_rotation_clockwise(x, y)
         easting = x_trans + self.src_x_o
@@ -123,7 +123,6 @@ class BinCalcs:
     def calc_bin_sp_extent(
         self, easting: float, northing: float, offset: float
     ) -> tuple[int, int, int, int]:
-        a, b = self.calc_src_gridpoint(easting, northing)
         x_trans, y_trans = self.xy_rotation_clockwise(offset, offset)
         src_x_min = min(easting - x_trans, easting + x_trans)
         src_x_max = max(easting - x_trans, easting + x_trans)

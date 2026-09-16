@@ -189,7 +189,7 @@ class BinAttributesView(QtWidgets.QMainWindow):
             "src_indexes", f"{", ".join(str(i) for i in self.src_indexes)}"
         )
         self.center_bin_name = f"{bin_src}, {bin_rcv}"
-        self.tr.x_subset_on_bin((bin_src, bin_rcv))
+        self.tr.x_subset_on_bin((bin_src, bin_rcv), self.offset)
         self.tr.create_traces()
         ba = BinAttributes(
             self.db_filename, (bin_src, bin_rcv), self.offset, self.src_indexes
