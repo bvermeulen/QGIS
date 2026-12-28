@@ -6,6 +6,7 @@
         email                : bruno.vermeulen@hotmail.com
  ***************************************************************************/
 """
+
 from pathlib import Path
 import os
 import sys
@@ -18,7 +19,7 @@ if os.name == "posix":
 
 elif os.name == "nt":
     import_path = (
-        Path(os.getenv("APPDATA")) / "QGIS/QGIS3/profiles/default/python/site-packages"
+        Path(os.getenv("APPDATA")) / "QGIS/QGIS4/profiles/default/python/site-packages"
     )
 
 else:
